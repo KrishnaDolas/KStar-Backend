@@ -110,14 +110,14 @@ transporter.verify((error, success) => {
 
 app.post("/api/generate-qr", async (req, res) => {
     try {
-        const { amount, productId } = req.body;
+        const { amount, customerName } = req.body;
         const upiId = process.env.UPI_ID;
 
-        if (!amount || !productId) {
-            return res.status(400).json({ message: "Missing required fields: upiId, amount, productId" });
+        if (!amount || !customerName) {
+            return res.status(400).json({ message: "Missing required fields: upiId, amount, customerName" });
         }
 
-        const upiLink = `upi://pay?pa=${upiId}&pn=Merchant&am=${amount}&cu=INR&tn=Order-${productId}`;
+        const upiLink = `upi://pay?pa=${upiId}&pn=Merchant&am=${amount}&cu=INR&tn=Order-${customerName}`;
         const qrCodeUrl = await QRCode.toDataURL(upiLink);
 
         res.json({ qrCode: qrCodeUrl, upiLink });
