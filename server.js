@@ -23,6 +23,7 @@ const vendorRegistrationAcknowledgment = require("./Mailtemplates/vendorRegistra
 const vendorAdminLoginPassword = require("./Mailtemplates/vendorAdminLoginPassword");
 const vendorMemberRegistrationApproved = require("./Mailtemplates/vendorMemberRegistrationApproved");
 const vendorMemberRegistrationRejected = require("./Mailtemplates/vendorMemberRegistrationRejected");
+const authenticateAdvisoryMember = require("./middleware/authenticateAdvisoryMember");
 
 // ======================
 // Load Environment Variables
@@ -1136,12 +1137,12 @@ function arraysAreEqual(arr1, arr2) {
 app.get("/api/customers/get-products", async(req, res) => {
     try {
         // Fetch approved products
-        const approvedProducts = await Product.find({ status: "approved" },
+        const approvedProducts = await Product.find({ status: "approved",isActive:true },
             "-productBasedPrice -createdAt -updatedAt -__v -descriptionSecond -note  -productBannerImages -modeOfUse -productChemicalComposition -featuresAndBenefits -howToUse -doses -youtubeVideoLinks -faqs -productDescription"
         );
 
         if (approvedProducts.length === 0) {
-            return res.status(404).json({
+            return res.status(200).json({
                 message: "No approved products.",
             });
         }
@@ -1192,13 +1193,13 @@ app.get("/api/customers/get-products/:id", async(req, res) => {
         const { id } = req.params;
 
         // Fetch product by ID and exclude specific fields
-        const product = await Product.findOne({ _id: id, status: "approved" },
+        const product = await Product.findOne({ _id: id, status: "approved",isActive:true },
             "-productBasedPrice -createdAt -updatedAt -__v"
         );
 
         if (!product) {
             return res.status(404).json({
-                message: "Product not found or not approved.",
+                message: "Product not found or not approved or vendor login disabled.",
             });
         }
 
@@ -1430,7 +1431,7 @@ app.get("/api/cart", authenticateCustomer, async(req, res) => {
         );
 
         if (!cart || cart.items.length === 0) {
-            return res.status(404).json({ message: "Cart is empty" });
+            return res.status(200).json({statusCode:0, message: "Cart is empty" });
         }
 
         const updatedItems = await Promise.all(
@@ -1633,6 +1634,7 @@ const placedOrderSchema = new mongoose.Schema({
             required: true,
         },
         quantity: { type: Number, required: true },
+        productName:{type:String},
     }, ],
     totalAmount: { type: Number, required: true },
     paymentMethod: {
@@ -1652,7 +1654,7 @@ const placedOrderSchema = new mongoose.Schema({
         enum: [
             "Order Placed",
             "Order Confirmed",
-            "Order Canceled",
+            "Order Cancelled",
             "Ready to Ship",
             "Delivered",
             "Return",
@@ -1662,6 +1664,11 @@ const placedOrderSchema = new mongoose.Schema({
     orderPlacedBy:{
         type:String,
         default:"By self"
+    },
+    advisoryMemberId:{
+         type: mongoose.Schema.Types.ObjectId,
+            ref: "AdvisoryMember",
+
     },
     createdAt: { type: Date, default: Date.now },
 }, { timestamps: true });
@@ -1864,8 +1871,11 @@ app.post("/api/orders/place", authenticateCustomer, async(req, res) => {
 
 app.post("/api/orders/place-by-advisor", authenticateUser, async (req, res) => {
     try {
+        const { customerId, paymentMethod, transactionId, couponCode, orders } = req.body;
 
-        const orders = req.body; // Expecting an array of orders
+        if (!Array.isArray(orders)) {
+            return res.status(400).json({ message: "Invalid request: orders must be an array." });
+        }
 
         // Validate advisory member role
         const advisoryMember = await AdvisoryMember.findById(req.user._id);
@@ -1874,17 +1884,20 @@ app.post("/api/orders/place-by-advisor", authenticateUser, async (req, res) => {
         }
 
         let orderPlacedBy = advisoryMember.fullName;
+        let advisoryMemberId = advisoryMember._id;
         let placedOrders = []; // Store successfully placed orders
         let failedOrders = []; // Store failed orders with reason
+        let items = [];
+        let totalAmount = 0;
 
         for (const order of orders) {
             try {
-                const { customerId, productId, quantity, paymentMethod, transactionId, couponCode } = order;
+                const { productId, quantity } = order;
 
                 // Validate required fields
                 if (!customerId || !productId || !quantity || quantity <= 0) {
                     failedOrders.push({ order, reason: "Invalid customerId, productId, or quantity." });
-                    continue; // Skip this order and move to the next
+                    continue;
                 }
 
                 if (!paymentMethod || !["COD", "Online"].includes(paymentMethod)) {
@@ -1904,9 +1917,12 @@ app.post("/api/orders/place-by-advisor", authenticateUser, async (req, res) => {
                     continue;
                 }
 
+                // Product name
+                const productName = product.productName;
+
                 // Calculate total amount
                 const price = product.toggleSell ? product.sellPrice : product.MRP;
-                let totalAmount = price * quantity;
+                totalAmount += price * quantity;
 
                 // Apply coupon if provided
                 if (couponCode) {
@@ -1944,34 +1960,38 @@ app.post("/api/orders/place-by-advisor", authenticateUser, async (req, res) => {
                     continue;
                 }
 
-                // Generate unique orderId
-                const orderId = await generateOrderId();
-
-                // Create the order
-                const newOrder = new PlacedOrder({
-                    orderId,
-                    customerId,
-                    items: [{ productId, quantity }],
-                    totalAmount,
-                    paymentMethod,
-                    orderPlacedBy,
-                    ...(paymentMethod === "Online" && { transactionId }),
-                });
+                // Update items array
+                items.push({ productId, quantity, productName });
 
                 // Update stock
                 stock.stockListedForSell -= quantity;
                 stock.totalStock = stock.stockOnHold + stock.stockListedForSell;
                 await stock.save();
-
-                // Save the order
-                await newOrder.save();
-                placedOrders.push(newOrder);
-
             } catch (orderError) {
                 console.error("Error processing order:", orderError);
                 failedOrders.push({ order, reason: "Unexpected error while processing order." });
             }
         }
+
+        // Generate unique orderId
+        const orderId = await generateOrderId();
+
+        console.log("items "+items);
+
+        // Create the order
+        const newOrder = new PlacedOrder({
+            orderId,
+            customerId,
+            items:items,
+            totalAmount,
+            paymentMethod,
+            orderPlacedBy,
+            advisoryMemberId,
+            ...(paymentMethod === "Online" && { transactionId }),
+        });
+
+        await newOrder.save();
+        placedOrders.push(newOrder);
 
         return res.status(200).json({
             message: "Orders processed",
@@ -1981,7 +2001,7 @@ app.post("/api/orders/place-by-advisor", authenticateUser, async (req, res) => {
 
     } catch (error) {
         console.error("Error placing orders by advisor:", error);
-        res.status(500).json({ message: "Error placing orders."+error });
+        res.status(500).json({ message: "Error placing orders. " + error });
     }
 });
 
@@ -3092,6 +3112,76 @@ app.put(
     }
 );
 
+//===============================================
+// Route : Advisory Member Get Placed Orders by advisor
+//===============================================
+
+app.get("/api/advisory-member/placed-orders",authenticateAdvisoryMember, async(req, res) => {
+    try {
+        const advisoryMemberId = req.advisoryMemberId; // Extracted from middleware
+        let { startDate, endDate, page = 1, limit = 10 } = req.query;
+
+        if (!advisoryMemberId) {
+            return res.status(400).json({ message: "Advisory Member ID is required" });
+        }
+
+        // Convert page & limit to numbers
+        page = parseInt(page) || 1;
+        limit = parseInt(limit) || 10;
+        const skip = (page - 1) * limit;
+
+        // Build query object
+        let query = { advisoryMemberId };
+
+        // Apply date filter if provided
+        if (startDate && endDate) {
+            query.createdAt = {
+                $gte: new Date(startDate),
+                $lte: new Date(endDate),
+            };
+        }
+
+        // Fetch total count
+        const totalOrders = await PlacedOrder.countDocuments(query);
+
+        // Fetch orders with customer and product details
+        const orders = await PlacedOrder.find(query)
+            .populate("customerId", "fullName mobileNumber") // Get customer name & number
+            .populate("items.productId", "name price") // Get product name & price
+            .sort({ createdAt: -1 })
+            .skip(skip)
+            .limit(limit)
+            .lean(); // Convert Mongoose documents to plain JSON objects
+
+        // Format response to include only required fields
+        const formattedOrders = orders.map(order => ({
+            customerName: order.customerId.fullName,
+            mobileNumber: order.customerId.mobileNumber,
+            items: order.items.map(item => ({
+                productName: item.productName, // Extract product name
+                quantity: item.quantity,
+            })),
+            totalAmount: order.totalAmount,
+            paymentMethod: order.paymentMethod,
+            status: order.orderStatus,
+            orderPlacedBy: order.orderPlacedBy
+        }));
+
+        res.status(200).json({
+            message: "Orders fetched successfully",
+            totalOrders,
+            totalPages: Math.ceil(totalOrders / limit),
+            currentPage: page,
+            orders: formattedOrders
+        });
+    } catch (error) {
+        console.error("Error fetching orders:", error);
+        res.status(500).json({ message: "Error fetching orders" });
+    }
+});
+
+
+
 // ======================
 // Password Regeneration History Schema and Model
 // ======================
@@ -3388,7 +3478,7 @@ app.get("/api/advisory-member/get-products", async(req, res) => {
         }
 
         // Fetch approved products
-        const approvedProducts = await Product.find({ status: "approved" },
+        const approvedProducts = await Product.find({ status: "approved",isActive:true },
             "-productBasedPrice -createdAt -updatedAt -__v "
         );
 
@@ -3887,6 +3977,99 @@ app.get("/api/advisory-admin/sessions/:advisoryMemberId", async(req, res) => {
         res.status(500).json({ message: "Error fetching session logs" });
     }
 });
+
+
+// =====================
+// Routes Advisory Admin track placed orders by advisor members
+// =====================
+app.get("/api/advisory-admin/placed-orders", async (req, res) => {
+    try {
+        const token = req.cookies.advisoryAdminSession;
+
+        // Check if the token exists
+        if (!token) {
+            return res.status(401).json({ message: "No token, authorization denied" });
+        }
+
+        // Verify the JWT token
+        let decoded;
+        try {
+            decoded = jwt.verify(token, process.env.JWT_SECRET);
+        } catch (err) {
+            return res.status(401).json({ message: "Invalid token, authorization denied" });
+        }
+
+        // Extract date filters from query params
+        let { startDate, endDate } = req.query;
+
+        let query = { advisoryMemberId: { $exists: true, $ne: null } };
+
+        // Apply date filter if provided
+        if (startDate && endDate) {
+            query.createdAt = {
+                $gte: new Date(startDate), // Convert to Date object
+                $lte: new Date(endDate)
+            };
+        }
+
+        // Fetch orders placed by advisors only (where advisoryMemberId exists)
+        const orders = await PlacedOrder.find(query)
+            .populate("customerId", "fullName mobileNumber alternateMobileNumber") // Get customer details
+            .populate("advisoryMemberId", "fullName mobileNumber") // Get advisor details
+            .populate("items.productId", "name price") // Fetch product details
+            .sort({ createdAt: -1 })
+            .lean(); // Convert Mongoose documents to plain JSON objects
+
+        // Fetch customer addresses separately
+        const customerIds = orders.map(order => order.customerId._id);
+        const customerAddresses = await CustomerAddress.find({ customerId: { $in: customerIds } }).lean();
+
+        // Create a map for quick lookup
+        const addressMap = {};
+        customerAddresses.forEach(address => {
+            addressMap[address.customerId.toString()] = address;
+        });
+
+        // Format response as per your requirement
+        const formattedOrders = orders.map(order => {
+            const address = addressMap[order.customerId._id.toString()] || {}; // Get address if exists
+
+            return {
+                orderId: order.orderId,
+                orderDate: order.createdAt,
+                advisorName: order.advisoryMemberId?.fullName || "N/A",
+                customerName: order.customerId?.fullName || "N/A",
+                customerMobile: order.customerId?.mobileNumber || "N/A",
+                alternateMobile: order.customerId?.alternateMobileNumber || "N/A",
+                village: address.village || "N/A",
+                taluka: address.taluka || "N/A",
+                district: address.district || "N/A",
+                pincode: address.pincode || "N/A",
+                nearbyLocation: address.nearbyLocation || "N/A",
+                postOffice: address.postOffice || "N/A",
+                products: order.items.map(item => ({
+                    productName: item.productName,
+                    quantity: item.quantity
+                })),
+                totalAmount: order.totalAmount,
+                discountAmount: order.discountAmount || 0, // Assuming discount is part of schema
+                finalAmount: order.totalAmount - (order.discountAmount || 0),
+                status: order.orderStatus
+            };
+        });
+
+        res.status(200).json({
+            message: "Advisor-placed orders fetched successfully",
+            totalOrders: formattedOrders.length,
+            orders: formattedOrders
+        });
+
+    } catch (error) {
+        console.error("Error fetching advisor-placed orders:", error);
+        res.status(500).json({ message: "Error fetching advisor-placed orders" });
+    }
+});
+
 
 // ======================
 // Routes (Advisory Admin Logout)
@@ -5490,51 +5673,47 @@ app.post(
 // ======================
 // Route: Toggle Vendor Member Login Status
 // ======================
-app.patch(
-    "/api/vendor-admin/vendor-members/toggle-login/:id",
-    async(req, res) => {
-        try {
-            const token = req.cookies.vendorAdminSession;
+app.patch("/api/vendor-admin/vendor-members/toggle-login/:id", async (req, res) => {
+    try {
+        const token = req.cookies.vendorAdminSession;
 
-            // Check if the token exists
-            if (!token) {
-                return res
-                    .status(401)
-                    .json({ message: "No token, authorization denied" });
-            }
-
-            // Verify the JWT token
-            let decoded;
-            try {
-                decoded = jwt.verify(token, process.env.JWT_SECRET);
-            } catch (err) {
-                return res
-                    .status(401)
-                    .json({ message: "Invalid token, authorization denied" });
-            }
-
-            // Find Vendor Member by ID
-            const vendorMember = await VendorMember.findById(req.params.id);
-            if (!vendorMember) {
-                return res.status(404).json({ message: "Vendor Member not found" });
-            }
-
-            // Toggle loginDisabled status
-            vendorMember.isLoginDisabled = !vendorMember.isLoginDisabled;
-            await vendorMember.save();
-
-            res.status(200).json({
-                message: `Vendor Member login ${
-          vendorMember.isLoginDisabled ? "disabled" : "enabled"
-        }`,
-                loginDisabled: vendorMember.isLoginDisabled,
-            });
-        } catch (error) {
-            console.error("Error toggling login status for Vendor Member:", error);
-            res.status(500).json({ message: "Error toggling login status" });
+        // Check if the token exists
+        if (!token) {
+            return res.status(401).json({ message: "No token, authorization denied" });
         }
+
+        // Verify the JWT token
+        let decoded;
+        try {
+            decoded = jwt.verify(token, process.env.JWT_SECRET);
+        } catch (err) {
+            return res.status(401).json({ message: "Invalid token, authorization denied" });
+        }
+
+        // Find Vendor Member by ID
+        const vendorMember = await VendorMember.findById(req.params.id);
+        if (!vendorMember) {
+            return res.status(404).json({ message: "Vendor Member not found" });
+        }
+
+        // Toggle loginDisabled status
+        vendorMember.isLoginDisabled = !vendorMember.isLoginDisabled;
+        await vendorMember.save();
+
+        // Update all related products' isActive status
+        const newStatus = vendorMember.isLoginDisabled ? false : true;
+        await Product.updateMany({ vendorId: vendorMember._id }, { isActive: newStatus });
+
+        res.status(200).json({
+            message: `Vendor Member login ${vendorMember.isLoginDisabled ? "disabled" : "enabled"}`,
+            loginDisabled: vendorMember.isLoginDisabled,
+            productsUpdated: true,
+        });
+    } catch (error) {
+        console.error("Error toggling login status for Vendor Member:", error);
+        res.status(500).json({ message: "Error toggling login status" });
     }
-);
+});
 
 // ======================
 // Route: Get All Pending Product Requests for Vendor Admin (Selected Fields)
@@ -5684,6 +5863,7 @@ const productSchema = new mongoose.Schema({
         type: Number,
         default: 0, // Default to 0 if not provided
     },
+    isActive: { type: Boolean, default: true },
     status: {
         type: String,
         enum: ["pending", "approved", "rejected"],
@@ -6059,6 +6239,7 @@ app.patch("/api/vendor-admin/update-product/:id", async(req, res) => {
             productBasedPrice,
             MRP,
             toggleSell,
+            isActive,
             sellPrice,
         } = req.body;
 
@@ -6082,6 +6263,7 @@ app.patch("/api/vendor-admin/update-product/:id", async(req, res) => {
             ...(productBasedPrice !== undefined && { productBasedPrice }),
             ...(MRP !== undefined && { MRP }),
             ...(toggleSell !== undefined && { toggleSell }),
+            ...(isActive !== undefined && { isActive }),
             ...(toggleSell && sellPrice !== undefined && { sellPrice }),
         };
 
@@ -6237,51 +6419,47 @@ app.get("/api/vendor-admin/get-vendor-member-details/:id", async(req, res) => {
 // ======================
 // Route: Toggle Vendor Member Login by Vendor Admin
 // ======================
-app.patch(
-    "/api/vendor-admin/vendor-members/toggle-login/:id",
-    async(req, res) => {
-        try {
-            const token = req.cookies.vendorAdminSession;
+app.patch("/api/vendor-admin/vendor-members/toggle-login/:id", async (req, res) => {
+    try {
+        const token = req.cookies.vendorAdminSession;
 
-            // Check if the token exists
-            if (!token) {
-                return res
-                    .status(401)
-                    .json({ message: "No token, authorization denied" });
-            }
-
-            // Verify the JWT token
-            let decoded;
-            try {
-                decoded = jwt.verify(token, process.env.JWT_SECRET);
-            } catch (err) {
-                return res
-                    .status(401)
-                    .json({ message: "Invalid token, authorization denied" });
-            }
-
-            // Find Vendor Member by ID
-            const vendorMember = await VendorMember.findById(req.params.id);
-            if (!vendorMember) {
-                return res.status(404).json({ message: "Vendor Member not found" });
-            }
-
-            // Toggle loginDisabled status
-            vendorMember.isLoginDisabled = !vendorMember.isLoginDisabled;
-            await vendorMember.save();
-
-            res.status(200).json({
-                message: `Vendor Member login ${
-          vendorMember.isLoginDisabled ? "disabled" : "enabled"
-        }`,
-                loginDisabled: vendorMember.isLoginDisabled,
-            });
-        } catch (error) {
-            console.error("Error toggling login status for Vendor Member:", error);
-            res.status(500).json({ message: "Error toggling login status" });
+        // Check if the token exists
+        if (!token) {
+            return res.status(401).json({ message: "No token, authorization denied" });
         }
+
+        // Verify the JWT token
+        let decoded;
+        try {
+            decoded = jwt.verify(token, process.env.JWT_SECRET);
+        } catch (err) {
+            return res.status(401).json({ message: "Invalid token, authorization denied" });
+        }
+
+        // Find Vendor Member by ID
+        const vendorMember = await VendorMember.findById(req.params.id);
+        if (!vendorMember) {
+            return res.status(404).json({ message: "Vendor Member not found" });
+        }
+
+        // Toggle loginDisabled status
+        vendorMember.isLoginDisabled = !vendorMember.isLoginDisabled;
+        await vendorMember.save();
+
+        // Update all related products' isActive status
+        const newStatus = vendorMember.isLoginDisabled ? false : true;
+        await Product.updateMany({ vendorId: vendorMember._id }, { isActive: newStatus });
+
+        res.status(200).json({
+            message: `Vendor Member login ${vendorMember.isLoginDisabled ? "disabled" : "enabled"}`,
+            loginDisabled: vendorMember.isLoginDisabled,
+            productsUpdated: true,
+        });
+    } catch (error) {
+        console.error("Error toggling login status for Vendor Member:", error);
+        res.status(500).json({ message: "Error toggling login status" });
     }
-);
+});
 
 // ======================
 // Route: Add and Approve Product for a Vendor Member
