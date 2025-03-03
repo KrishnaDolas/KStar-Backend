@@ -527,6 +527,8 @@ const CustomerAddress = mongoose.model(
     customerAddressSchema
 );
 
+module.exports = CustomerAddress;
+
 // ======================
 // Address Update History Schema
 // ======================
@@ -1675,6 +1677,8 @@ const placedOrderSchema = new mongoose.Schema({
 
 const PlacedOrder = mongoose.model("PlacedOrder", placedOrderSchema);
 
+module.exports = PlacedOrder;
+
 const generateOrderId = async() => {
     let orderId;
     let exists = true;
@@ -2130,8 +2134,8 @@ app.post("/api/coupons/create", async(req, res) => {
 
 app.get("/api/orders/:customerId", authenticateUser, async(req, res) => {
     try {
+        const { customerId } = req?.params; 
 
-        const { customerId } = req.params; 
         const offset = parseInt(req.query.offset) || 0;
         const limit = parseInt(req.query.limit) || 5;
         
@@ -2213,6 +2217,8 @@ const advisoryMemberSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 const AdvisoryMember = mongoose.model("AdvisoryMember", advisoryMemberSchema);
+
+module.exports = AdvisoryMember;
 
 
 app.post("/api/advisory-member/send-password", async(req, res) => {
@@ -3984,7 +3990,7 @@ app.get("/api/advisory-admin/sessions/:advisoryMemberId", async(req, res) => {
 // =====================
 app.get("/api/advisory-admin/placed-orders", async (req, res) => {
     try {
-        const token = req.cookies.advisoryAdminSession;
+        const token = req.cookies.advisoryAdminSession  || req.cookies.operationalMemberSession;
 
         // Check if the token exists
         if (!token) {
@@ -4002,13 +4008,15 @@ app.get("/api/advisory-admin/placed-orders", async (req, res) => {
         // Extract date filters from query params
         let { startDate, endDate } = req.query;
 
+
+        // fetch only those orders which are placed by advisors
         let query = { advisoryMemberId: { $exists: true, $ne: null } };
 
         // Apply date filter if provided
         if (startDate && endDate) {
             query.createdAt = {
-                $gte: new Date(startDate), // Convert to Date object
-                $lte: new Date(endDate)
+            $gte: new Date(startDate), // Convert to Date object
+            $lte: new Date(new Date(endDate).setHours(23, 59, 59, 999)) // Include the end date
             };
         }
 
@@ -6747,21 +6755,42 @@ app.post("/api/vendor-admin/logout", async(req, res) => {
 
 
 
-//========================================
-// New dev Routes
-//=========================================
+                    //========================================
+                    // New dev Routes  (Ram Mane)
+                    //=========================================
+
+
+
+// ======================
+// Transaction Details Routes 
+// ======================
+
 
 
 // upload transaction Details
 app.use('/api/customers', require('./routes/paymentRoute'));
 
+//=======================================================
 
 
 
+// ======================
+// Operational Admin Routes
+// ======================
+
+app.use("/api/operational-admin", require("./routes/operationalAdminRoute"));
 
 
+// ======================
+// Operaational Member Routes
+//========================
+
+app.use("/api/operational-member" , require("./routes/operationalMemberRoute"))
+
+// app.use("/api/operational-member", require("./routes/operationalMemberRoute"));
 
 
+//=====================================================================================
 
 app.get("/", (req, res) => {
     res.send("API is running...Loptop");
