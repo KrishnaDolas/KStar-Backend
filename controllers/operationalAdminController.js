@@ -16,6 +16,10 @@ const advisoryAdminLoginPassword = require("../Mailtemplates/advisoryAdminLoginP
 // const OperationalMember = require("../models/OperationalMember");
 const authenticateOperationalAdmin = require("../middleware/authenticateOperaationalAdmin");
 const OperationalMember = require("../models/OperationalMember");
+const authenticateOperationalAdminAndMember = require("../middleware/authenticateOperationalAdminAndMember");
+
+const PlacedOrder = global.PlacedOrder || require("../server");
+const CustomerAddress = global.CustomerAddress || require("../server");
 
 
 
@@ -307,4 +311,94 @@ exports.operationalAdminLogout = async (req, res) => {
         res.status(500).json({ message: "Server error. Please try again later." });
     }
 }
+
+//get all placed orders by operational member
+exports.trackOrders = [
+    authenticateOperationalAdminAndMember,
+    async (req, res) => {
+        try {
+            const { startDate, endDate, orderStatus } = req.query;
+
+            console.log("token");
+            // Fetch orders placed by all advisors
+            let query = { advisoryMemberId: { $exists: true, $ne: null } };
+
+            // Apply date filter if provided
+            if (startDate && endDate) {
+            query.createdAt = {
+                $gte: new Date(startDate), // Convert to Date object
+                $lte: new Date(new Date(endDate).setHours(23, 59, 59, 999)) // Include the end date
+            };
+            }
+
+            // Apply order status filter if provided
+            if (orderStatus) {
+            query.orderStatus = orderStatus;
+
+            // console.log("orderStatus", orderStatus);
+            }
+
+            const orders = await PlacedOrder.find(query)
+            .populate("customerId", "fullName mobileNumber alternateMobileNumber") // Get customer details
+            .populate("advisoryMemberId", "fullName mobileNumber") // Get advisor details
+            .populate("items.productId", "name price") // Fetch product details
+            .sort({ updatedAt: -1 })
+            .lean(); // Convert Mongoose documents to plain JSON objects
+
+            // console.log("orders", orders);
+
+            // Fetch customer addresses separately
+            const customerIds = orders.map(order => order.customerId._id);
+            // console.log("customerIds", customerIds);
+            const customerAddresses = await CustomerAddress.find({ customerId: { $in: customerIds } }).lean();
+
+
+            // console.log("customerAddresses", customerAddresses);
+            // Create a map for quick lookup
+            const addressMap = {};
+            customerAddresses.forEach(address => {
+                // console.log("address", address);
+            addressMap[address.customerId.toString()] = address;
+            });
+
+            // Format response as per your requirement
+            const formattedOrders = orders.map(order => {
+            const address = addressMap[order.customerId._id.toString()] || {}; // Get address if exists
+
+            return {
+                orderId: order.orderId,
+                orderDate: order.createdAt,
+                advisorName: order.advisoryMemberId?.fullName || "N/A",
+                customerName: order.customerId?.fullName || "N/A",
+                customerMobile: order.customerId?.mobileNumber || "N/A",
+                alternateMobile: order.customerId?.alternateMobileNumber || "N/A",
+                village: address.village || "N/A",
+                taluka: address.taluka || "N/A",
+                district: address.district || "N/A",
+                pincode: address.pincode || "N/A",
+                nearbyLocation: address.nearbyLocation || "N/A",
+                postOffice: address.postOffice || "N/A",
+                products: order.items.map(item => ({
+                productName: item.productName,
+                quantity: item.quantity
+                })),
+                totalAmount: order.totalAmount,
+                discountAmount: order.discountAmount || 0, // Assuming discount is part of schema
+                finalAmount: order.totalAmount - (order.discountAmount || 0),
+                status: order.orderStatus
+            };
+            });
+
+            res.status(200).json({
+            message: "Orders fetched successfully",
+            totalOrders: formattedOrders.length,
+            orders: formattedOrders
+            });
+
+        } catch (error) {
+            console.error("Error fetching orders:", error);
+            res.status(500).json({ message: "Error fetching orders" });
+        }
+    }
+];
 

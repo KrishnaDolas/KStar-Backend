@@ -161,7 +161,7 @@ const customerSchema = new mongoose.Schema({
         type: String,
         default: "Registered by self",
     },
-});
+}, { timestamps: true });
 
 const Customer = mongoose.model("Customer", customerSchema);
 
@@ -527,8 +527,9 @@ const CustomerAddress = mongoose.model(
     customerAddressSchema
 );
 
-module.exports = CustomerAddress;
 
+// ✅ Register the Model in Global Scope
+global.CustomerAddress = CustomerAddress;
 // ======================
 // Address Update History Schema
 // ======================
@@ -1669,15 +1670,21 @@ const placedOrderSchema = new mongoose.Schema({
     },
     advisoryMemberId:{
          type: mongoose.Schema.Types.ObjectId,
-            ref: "AdvisoryMember",
-
+         ref: "AdvisoryMember",
     },
+    operationalMemberId:{
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "OperationalMember",
+   },
     createdAt: { type: Date, default: Date.now },
 }, { timestamps: true });
 
 const PlacedOrder = mongoose.model("PlacedOrder", placedOrderSchema);
 
-module.exports = PlacedOrder;
+
+// ✅ Register the Model in `global` Before Using Controllers
+global.PlacedOrder = PlacedOrder;
+
 
 const generateOrderId = async() => {
     let orderId;
@@ -2411,12 +2418,14 @@ app.get("/api/advisory-member/search-customer/:number", async(req, res) => {
 
 
         res.status(200).json({
-            message: "Customer found",
+            message: "Customer fetched Successfully",
             customer: {
                 _id: customer._id,
                 fullName: customer.fullName,
                 mobileNumber: customer.mobileNumber,
                 alternateMobileNumber: customer.alternateMobileNumber,
+                registeredBy: customer.registeredBy,
+                createdAt: customer?.createdAt,
             },
             address: customerAddress ?
                 {
@@ -3139,11 +3148,17 @@ app.get("/api/advisory-member/placed-orders",authenticateAdvisoryMember, async(r
         // Build query object
         let query = { advisoryMemberId };
 
-        // Apply date filter if provided
         if (startDate && endDate) {
+            const parsedStartDate = new Date(startDate);
+            const parsedEndDate = new Date(endDate);
+        
+            if (isNaN(parsedStartDate.getTime()) || isNaN(parsedEndDate.getTime())) {
+                return res.status(400).json({ message: "Invalid date format" });
+            }
+        
             query.createdAt = {
-                $gte: new Date(startDate),
-                $lte: new Date(endDate),
+                $gte: parsedStartDate,
+                $lte: new Date(parsedEndDate.setHours(23, 59, 59, 999)) // Ensure endDate covers full day
             };
         }
 

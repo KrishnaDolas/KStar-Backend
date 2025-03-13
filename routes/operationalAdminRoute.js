@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 
 //add the required controller functions
-const { registerOperationalAdmin,sendOperationalAdminLoginPassword ,operationalAdminLogin, operationalAdminDashboard, operationalAdminLogout, operationalMemberRegister, operationalMemberLoginToggle, getAllOperationalMembers} = require('../controllers/operationalAdminController');
+const { registerOperationalAdmin,sendOperationalAdminLoginPassword ,operationalAdminLogin, operationalAdminDashboard, operationalAdminLogout, operationalMemberRegister, operationalMemberLoginToggle, getAllOperationalMembers, trackOrders} = require('../controllers/operationalAdminController');
 
 // register operational admin
 router.post('/registerOperationalAdmin',  registerOperationalAdmin);
@@ -24,6 +24,9 @@ router.patch('/toggle-login/:id', operationalMemberLoginToggle);
 
 // Get all opertional Members
 router.get('/operational-members', getAllOperationalMembers);
+
+// get orderss by advisorss
+router.post("/track-orders", trackOrders); 
 
 
 //operational admin logout

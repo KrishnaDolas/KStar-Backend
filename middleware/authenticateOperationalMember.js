@@ -16,6 +16,7 @@ function authenticateOperationalMember(req, res, next) {
     let decoded;
     try {
         decoded = jwt.verify(token, process.env.JWT_SECRET);
+        req.operationalMemberId = decoded.id; 
     } catch (err) {
         return res
             .status(401)
@@ -31,4 +32,31 @@ function authenticateOperationalMember(req, res, next) {
     next();
 }
 
-module.exports = authenticateOperationalMember;
+function authenticateAll(req, res, next) {
+    const token = req.cookies.operationalMemberSession || req.cookies.operationalAdminSession || req.cookies.advisoryMemberSession || req.cookies.advisoryAdminSession;
+
+    // Check if the token exists
+    if (!token) {
+        return res
+            .status(401)
+            .json({ message: "No token, authorization denied" });
+    }
+
+    // Verify the JWT token
+    let decoded;
+    try {
+        decoded = jwt.verify(token, process.env.JWT_SECRET);
+        
+    } catch (err) {
+        return res
+            .status(401)
+            .json({ message: "Invalid token, authorization denied" });
+    }
+
+    next();
+}
+
+module.exports = {
+    authenticateOperationalMember,
+    authenticateAll
+};

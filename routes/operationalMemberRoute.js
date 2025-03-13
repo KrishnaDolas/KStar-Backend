@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 
 //add the required controller functions
-const { sendOperationalMemberLoginPassword ,operationalMemberLogin,operationalMemberDashboard, getAllAdvisoryMembers, getOrdersByAdvisoryMember } = require('../controllers/operationalMemberController');
+const { sendOperationalMemberLoginPassword ,operationalMemberLogin,operationalMemberDashboard, getAllAdvisoryMembers, getOrdersByAdvisoryMember, operationalMemberLogout, updateOrderStatus } = require('../controllers/operationalMemberController');
 
 
 
@@ -20,6 +20,12 @@ router.get('/all-advisory-Members', getAllAdvisoryMembers);
 
 // get placed orders by advisory member
 router.get('/orders/:advisoryMemberId', getOrdersByAdvisoryMember);
+
+// update order status
+router.put('/update-orderStatus', updateOrderStatus);
+
+// operational member logout
+router.post('/logout',operationalMemberLogout);
 
 
 

@@ -15,8 +15,8 @@ const { generateRandomPassword,transporter } = require("../Services/HelperFuncti
 const authenticateOperationalMember = require("../middleware/authenticateOperationalMember");
 const OperationalMember = require("../models/OperationalMember");
 const AdvisoryMember = require("../server");
-const CustomerAddress = require("../server");
-const PlacedOrder = require("../server");
+const CustomerAddress = global.PlacedOrder || require("../server");
+const PlacedOrder = global.PlacedOrder || require("../server");
 
 
 const advisorymemberloginpassword = require("../Mailtemplates/advisorymemberloginpassword");
@@ -155,7 +155,7 @@ exports.operationalMemberDashboard = async (req, res) => {
 
 // get all advisory members
 exports.getAllAdvisoryMembers = [
-    authenticateOperationalMember,
+    authenticateOperationalMember.authenticateAll,
      async (req, res) => {
 
         try {
@@ -174,7 +174,7 @@ exports.getAllAdvisoryMembers = [
 ]
 
 exports.getOrdersByAdvisoryMember = [
-    authenticateOperationalMember,
+    authenticateOperationalMember.authenticateOperationalMember,
     async (req, res) => {
         try {
             const { advisoryMemberId } = req.params;
@@ -253,4 +253,63 @@ exports.getOrdersByAdvisoryMember = [
         }
     }
 ];
+
+// orders status update api
+
+exports.updateOrderStatus = [
+    authenticateOperationalMember.authenticateOperationalMember,
+    async (req, res) => {
+        try {
+            const { orderId, status } = req.body;
+
+            const operationalMemberId = req.operationalMemberId;
+
+            // Validate orderId and status
+            if (!orderId || !status) {
+            return res.status(400).json({ message: "Order ID and status are required" });
+            }
+
+            // Check if status is valid
+            const validStatuses = [
+            "Order Placed",
+            "Order Confirmed",
+            "Order Cancelled",
+            "Ready to Ship",
+            "Delivered",
+            "Return",
+            ];
+            if (!validStatuses.includes(status)) {
+            return res.status(400).json({ message: "Invalid order status" });
+            }
+
+            // Check if order exists
+            const order = await PlacedOrder.findOne({ orderId });
+            if (!order) {
+            return res.status(404).json({ message: "Order not found" });
+            }
+
+            // Update order status
+            order.orderStatus = status;
+            order.operationalMemberId = operationalMemberId;
+            await order.save();
+
+            res.status(200).json({ message: "Order status updated successfully" });
+
+        } catch (error) {
+            console.error("Error updating order status:", error);
+            res.status(500).json({ message: "Error updating order status" });
+        }
+    }
+];
+
+// operation member logout
+exports.operationalMemberLogout = async (req, res) => {
+    try {
+        res.clearCookie("operationalMemberSession");
+        res.status(200).json({ message: "Logout successful" });
+    } catch (error) {
+        console.error("Error during operational member logout:", error);
+        res.status(500).json({ message: "Server error. Please try again later." });
+    }
+}
 
