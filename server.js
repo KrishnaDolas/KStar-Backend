@@ -3588,6 +3588,9 @@ const advisoryAdminSchema = new mongoose.Schema({
 
 const AdvisoryAdmin = mongoose.model("AdvisoryAdmin", advisoryAdminSchema);
 
+// export to global
+global.AdvisoryAdmin = AdvisoryAdmin;
+
 // ======================
 // Routes (Advisory Admin Registration) Delete this
 // ======================
@@ -4019,13 +4022,16 @@ app.get("/api/advisory-admin/placed-orders", async (req, res) => {
         } catch (err) {
             return res.status(401).json({ message: "Invalid token, authorization denied" });
         }
-
         // Extract date filters from query params
-        let { startDate, endDate } = req.query;
+        let { startDate, endDate, status } = req.query;
 
-
-        // fetch only those orders which are placed by advisors
+        // Fetch only those orders which are placed by advisors
         let query = { advisoryMemberId: { $exists: true, $ne: null } };
+
+        // Add status filter if provided
+        if (status) {
+            query.orderStatus = status;
+        }
 
         // Apply date filter if provided
         if (startDate && endDate) {
@@ -6803,6 +6809,13 @@ app.use("/api/operational-admin", require("./routes/operationalAdminRoute"));
 app.use("/api/operational-member" , require("./routes/operationalMemberRoute"))
 
 // app.use("/api/operational-member", require("./routes/operationalMemberRoute"));
+
+
+// =======================
+// Logistic Member Routes
+// =======================
+
+app.use("/api/logistic-member", require("./routes/logisticMemberRoute"));
 
 
 //=====================================================================================

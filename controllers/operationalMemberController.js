@@ -305,7 +305,11 @@ exports.updateOrderStatus = [
 // operation member logout
 exports.operationalMemberLogout = async (req, res) => {
     try {
-        res.clearCookie("operationalMemberSession");
+        res.clearCookie("operationalMemberSession", {
+            httpOnly: true,
+            secure: true,
+            sameSite: "none",
+        });
         res.status(200).json({ message: "Logout successful" });
     } catch (error) {
         console.error("Error during operational member logout:", error);

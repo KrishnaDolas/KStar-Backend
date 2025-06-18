@@ -9,7 +9,7 @@ const QRCode = require('qrcode');
 
 
 
-const OperationalAdmin = require("../models/OperationalAdmin");
+const OperationalAdmin = require("../models/OperationalAdmin")
 const { generateRandomPassword,transporter } = require("../Services/HelperFunction");
 
 const advisoryAdminLoginPassword = require("../Mailtemplates/advisoryAdminLoginPassword");
@@ -293,6 +293,91 @@ exports.getAllOperationalMembers = [
     
 ];
 
+//get orders by Operation member id
+
+exports.getOrdersByOperationalMemberId = [
+    authenticateOperationalAdmin,
+    async (req, res) => {
+
+        console.log("token");
+        try {
+            const { operationalMemberId } = req.params;
+            const { startDate, endDate, page = 1, limit = 10 } = req.query;
+
+            // Build query object
+            let query = { operationalMemberId };
+
+            // Apply date filter if provided
+            if (startDate && endDate) {
+                query.createdAt = {
+                    $gte: new Date(startDate), // Convert to Date object
+                    $lte: new Date(new Date(endDate).setHours(23, 59, 59, 999)) // Include the end date
+                };
+            }
+
+            // Fetch orders placed by the selected Operational Member with pagination 
+            const orders = await PlacedOrder.find(query)
+                .populate("customerId", "fullName mobileNumber alternateMobileNumber") // Get customer details
+                .populate("advisoryMemberId", "fullName mobileNumber") // Get advisor details
+                .populate("items.productId", "name price") // Fetch product details
+                .sort({ updatedAt: -1 })
+                .skip((page - 1) * limit)
+                .limit(parseInt(limit))
+                .lean(); // Convert Mongoose documents to plain JSON objects
+
+            // Fetch customer addresses separately
+            const customerIds = orders.map(order => order.customerId);
+            const customerAddresses = await CustomerAddress.find({ customerId: { $in: customerIds } }).lean();
+
+            // Create a map for quick lookup
+            const addressMap = {};
+            customerAddresses.forEach(address => {
+                addressMap[address.customerId.toString()] = address;
+            });
+
+            // Format response as per your requirement
+            const formattedOrders = orders.map(order => {
+                const address = addressMap[order.customerId._id.toString()] || {}; // Get address if exists
+
+                return {
+                    orderId: order.orderId,
+                    orderDate: order.createdAt,
+                    advisorName: order.advisoryMemberId?.fullName || "N/A",
+                    customerName: order.customerId?.fullName || "N/A",
+                    customerMobile: order.customerId?.mobileNumber || "N/A",
+                    alternateMobile: order.customerId?.alternateMobileNumber || "N/A",
+                    village: address.village || "N/A",
+                    taluka: address.taluka || "N/A",
+                    district: address.district || "N/A",
+                    pincode: address.pincode || "N/A",
+                    nearbyLocation: address.nearbyLocation || "N/A",
+                    postOffice: address.postOffice || "N/A",
+                    products: order.items.map(item => ({
+                        productName: item.productName,
+                        quantity: item.quantity
+                    })),
+                    totalAmount: order.totalAmount,
+                    discountAmount: order.discountAmount || 0, // Assuming discount is part of schema
+                    finalAmount: order.totalAmount - (order.discountAmount || 0),
+                    status: order.orderStatus
+                };
+            });
+
+            res.status(200).json({
+                message: "Orders fetched successfully",
+                totalOrders: formattedOrders.length,
+                orders: formattedOrders,
+                currentPage: page,
+                totalPages: Math.ceil(formattedOrders.length / limit)
+            });
+
+        } catch (error) {
+            console.error("Error fetching orders:", error);
+            res.status(500).json({ message: "Error fetching orders" });
+        }
+    }
+];
+
 // operational Admin Logout
 exports.operationalAdminLogout = async (req, res) => {
     try {
@@ -319,7 +404,7 @@ exports.trackOrders = [
         try {
             const { startDate, endDate, orderStatus } = req.query;
 
-            console.log("token");
+            
             // Fetch orders placed by all advisors
             let query = { advisoryMemberId: { $exists: true, $ne: null } };
 
@@ -339,7 +424,7 @@ exports.trackOrders = [
             }
 
             const orders = await PlacedOrder.find(query)
-            .populate("customerId", "fullName mobileNumber alternateMobileNumber") // Get customer details
+            .populate("customerId", "fullName mobileNumber alternate MobileNumber") // Get customer details
             .populate("advisoryMemberId", "fullName mobileNumber") // Get advisor details
             .populate("items.productId", "name price") // Fetch product details
             .sort({ updatedAt: -1 })

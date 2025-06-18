@@ -19,7 +19,7 @@ router.get('/dashbord', operationalMemberDashboard);
 router.get('/all-advisory-Members', getAllAdvisoryMembers);
 
 // get placed orders by advisory member
-router.get('/orders/:advisoryMemberId', getOrdersByAdvisoryMember);
+router.post('/orders/:advisoryMemberId', getOrdersByAdvisoryMember);
 
 // update order status
 router.put('/update-orderStatus', updateOrderStatus);
