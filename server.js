@@ -775,12 +775,14 @@ app.put("/api/customers/address", async(req, res) => {
 
 
 
-// authemticate both customer and advisoryMembor
+// Authenticate customer, advisoryMember, or advisoryAdmin
 
 const authenticateUser = (req, res, next) => {
-    // Get token from cookies (customerSession or advisoryMemberSession)
+    // Get token from cookies (customerSession, advisoryMemberSession, or advisoryAdminSession)
     const customerToken = req.cookies.customerSession;
     const advisoryMemberToken = req.cookies.advisoryMemberSession;
+    const advisoryAdminToken = req.cookies.advisoryAdminSession;
+    const opertionalMemberToken = req.cookies.operationalMemberSession;
 
     let token, userRole;
 
@@ -790,7 +792,14 @@ const authenticateUser = (req, res, next) => {
     } else if (advisoryMemberToken) {
         token = advisoryMemberToken;
         userRole = "advisoryMember";
-    } else {
+    } else if (advisoryAdminToken) {
+        token = advisoryAdminToken;
+        userRole = "advisoryAdmin";
+    } else if (opertionalMemberToken) {
+        token = opertionalMemberToken;
+        userRole = "operationalMember";
+    }
+     else {
         return res.status(401).json({ message: "No token, authorization denied" });
     }
 
@@ -801,7 +810,7 @@ const authenticateUser = (req, res, next) => {
         // Attach user details to request object
         req.user = {
             _id: decoded.id,  // User ID
-            role: userRole,   // Role (customer/advisoryMember)
+            role: userRole,   // Role (customer/advisoryMember/advisoryAdmin)
         };
 
         next(); // Continue to the next middleware or route handler
@@ -2385,9 +2394,23 @@ app.get("/api/advisory-member/dashboard", async(req, res) => {
 
 app.get("/api/advisory-member/search-customer/:number", async(req, res) => {
     try {
-        const token = req.cookies.advisoryMemberSession;
+
+        // Log the cookies received in the request
+        // Parse and log cookies for debugging
+        // const cookies = req.headers.cookie
+        //     ? Object.fromEntries(
+        //     req.headers.cookie.split(';').map(cookie => {
+        //         const [key, ...val] = cookie.trim().split('=');
+        //         return [key, decodeURIComponent(val.join('='))];
+        //     })
+        //     )
+        //     : {};
+        // console.log("search customer called, cookies:", cookies);
+        const token = req.cookies.advisoryMemberSession || req.cookies.advisoryAdminSession  || req.cookies.operationalMemberSession; // Get token from cookies
 
         if (!token) {
+
+            console.log("No token found in cookies");
             return res
                 .status(401)
                 .json({ message: "No token, authorization denied" });
@@ -2534,7 +2557,7 @@ app.post("/api/advisory-member/add-address/:customerId", async(req, res) => {
     const { customerId } = req.params; // Get customerId from the URL parameter
 
     try {
-        const token = req.cookies.advisoryMemberSession; // Get token from cookies
+        const token = req.cookies.advisoryMemberSession || req.cookies.advisoryAdminSession; // Get token from cookies
 
         // Check if the token exists
         if (!token) {
@@ -2616,7 +2639,7 @@ app.post(
         } = req.body;
 
         try {
-            const token = req.cookies.advisoryMemberSession;
+        const token = req.cookies.advisoryMemberSession || req.cookies.advisoryAdminSession; // Get token from cookies
 
             if (!token) {
                 return res
@@ -2675,7 +2698,7 @@ app.put(
     "/api/advisory-member/update-customer/:customerId",
     async(req, res) => {
         try {
-            const token = req.cookies.advisoryMemberSession; // Get token from cookies
+        const token = req.cookies.advisoryMemberSession || req.cookies.advisoryAdminSession; // Get token from cookies
 
             // Check if the token exists
             if (!token) {
@@ -2823,7 +2846,7 @@ app.put(
 // ======================
 app.put("/api/advisory-member/update-address/:customerId", async(req, res) => {
     try {
-        const token = req.cookies.advisoryMemberSession; // Get token from cookies
+        const token = req.cookies.advisoryMemberSession || req.cookies.advisoryAdminSession; // Get token from cookies
 
         // Check if the token exists
         if (!token) {
@@ -2986,7 +3009,7 @@ app.put(
     "/api/advisory-member/update-farming-details/:customerId",
     async(req, res) => {
         try {
-            const token = req.cookies.advisoryMemberSession;
+        const token = req.cookies.advisoryMemberSession || req.cookies.advisoryAdminSession; // Get token from cookies
 
             // Check if the token exists
             if (!token) {
@@ -3357,7 +3380,7 @@ app.post("/api/advisory-member/tagging/:customerId", async(req, res) => {
     try {
         const { service1, service2, remarks ,advisorName, taggedDate} = req.body;
 
-        const token = req.cookies.advisoryMemberSession;
+        const token = req.cookies.advisoryMemberSession || req.cookies.advisoryAdminSession || req.cookies.operationalMemberSession; // Get token from cookies
 
         // Check if the token exists
         if (!token) {
@@ -3438,7 +3461,7 @@ app.post("/api/advisory-member/tagging/:customerId", async(req, res) => {
 // ======================
 app.get("/api/advisory-member/tagging/:customerId", async(req, res) => {
     try {
-        const token = req.cookies.advisoryMemberSession;
+        const token = req.cookies.advisoryMemberSession || req.cookies.advisoryAdminSession  || req.cookies.operationalMemberSession; // Get token from cookies
 
         // Check if the token exists
         if (!token) {
