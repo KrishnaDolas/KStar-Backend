@@ -213,9 +213,13 @@ exports.getOrdersByAdvisoryMember = [
                 addressMap[address.customerId.toString()] = address;
             });
 
+            console.log("Address Map:", addressMap); // Debugging line to check address mapping
+
             // Format response as per your requirement
             const formattedOrders = orders.map(order => {
                 const address = addressMap[order.customerId._id.toString()] || {}; // Get address if exists
+
+                console.log("Order Address:", address); // Debugging line to check address for each order
 
                 return {
                     orderId: order.orderId,

@@ -3,7 +3,7 @@ const OperationalMember = require('../models/OperationalMember');
 const { config } = require('dotenv');
 
 function authenticateOperationalMember(req, res, next) {
-    const token = req.cookies.operationalMemberSession;
+    const token = req.cookies.operationalMemberSession || req.cookies.advisoryAdminSession;
 
     // Check if the token exists
     if (!token) {

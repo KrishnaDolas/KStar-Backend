@@ -28,7 +28,7 @@ const authenticateAdvisoryMember = require("./middleware/authenticateAdvisoryMem
 // ======================
 // Load Environment Variables
 // ======================
-dotenv.config();
+dotenv.config({ path: __dirname + '/.env' });
 
 // ======================
 // Initialize Express App
@@ -38,15 +38,15 @@ const app = express();
 // ======================
 // Initialize Body Parser
 // ======================
-app.use(bodyParser.json({ limit: "50mb" }));
-app.use(bodyParser.urlencoded({ extended: true, limit: "50mb" }));
+app.use(bodyParser.json({ limit: "100mb" }));
+app.use(bodyParser.urlencoded({ extended: true, limit: "100mb" }));
 
 // ======================
 // Middleware
 // ======================
 app.use(
     cors({
-        origin: ["http://localhost:3000"],
+        origin: ["https://kisaanstar.com", "https://www.kisaanstar.com/", "http://localhost:3000"],
         credentials: true,
     })
 );
@@ -59,7 +59,7 @@ app.use(cookieParser());
 // ======================
 mongoose
     .connect(process.env.MONGO_URI)
-    .then(() => console.log("MongoDB connected"))
+    .then(() => console.log("MongoDB connected" + process.env.MONGO_URI))
     .catch((err) => console.error("Database connection error:", err));
 
 // Helper function to generate random password
@@ -81,6 +81,10 @@ const generateCustomerPassword = () => {
 // ======================
 // SMTP Configuration
 // ======================
+
+console.log("SMTP Host:", process.env.SMTP_HOST);
+console.log("SMTP Port:", process.env.SMTP_PORT);
+
 const transporter = nodemailer.createTransport({
     host: process.env.SMTP_HOST,
     port: process.env.SMTP_PORT,
@@ -493,32 +497,32 @@ const customerAddressSchema = new mongoose.Schema({
 
     village: {
         type: String,
-        required: true,
+        // required: true,
     },
     nearbyLocation: {
         type: String,
-        required: true,
+        // required: true,
     },
     pincode: {
         type: String,
-        required: true,
+        // required: true,
         match: /^[0-9]{5,6}$/, // Validate 5 or 6 digit pincode
     },
     postOffice: {
         type: String,
-        required: true,
+        // required: true,
     },
     state: {
         type: String,
-        required: true,
+        // required: true,
     },
     taluka: {
         type: String,
-        required: true,
+        // required: true,
     },
     district: {
         type: String,
-        required: true,
+        // required: true,
     },
 });
 
@@ -847,7 +851,7 @@ app.get("/api/customers/nearby/:customerId", authenticateUser, async (req, res) 
             pincode, 
             customerId: { $ne: customerId } 
         })
-        .populate("customerId", "fullName mobileNumber")
+        .populate("customerId", "fullName name mobileNumber")
         .skip(offset)
         .limit(limit);
 
@@ -1730,6 +1734,16 @@ app.post("/api/orders/place", authenticateCustomer, async(req, res) => {
         let orderPlacedBy ="By self";
 
 
+        //cheack if the custormer provided valid and full address
+
+        const customerAddress = await CustomerAddress.findOne({
+            customerId: req.customerId,
+        });
+        if(!customerAddress || !customerAddress.village || !customerAddress.pincode || !customerAddress.taluka || !customerAddress.state || !customerAddress.district) {
+            return res.status(400).json({ message: "Customer address is incomplete. Please provide a valid address." });
+        }
+
+
         // let customerId ;
         // if(req.user.role==="advisoryMember"){
         //     const advisoryId = req.user._id;
@@ -1901,6 +1915,15 @@ app.post("/api/orders/place-by-advisor", authenticateUser, async (req, res) => {
         const advisoryMember = await AdvisoryMember.findById(req.user._id);
         if (!advisoryMember) {
             return res.status(403).json({ message: "Unauthorized access." });
+        }
+
+        //cheack if the custormer provided valid and full address
+
+        const customerAddress = await CustomerAddress.findOne({
+            customerId: customerId,
+        });
+        if(!customerAddress || !customerAddress.village || !customerAddress.pincode || !customerAddress.taluka || !customerAddress.state || !customerAddress.district) {
+            return res.status(400).json({ message: "Customer address is incomplete. Please provide a valid address." });
         }
 
         let orderPlacedBy = advisoryMember.fullName;
@@ -2241,8 +2264,11 @@ app.post("/api/advisory-member/send-password", async(req, res) => {
     try {
         const { officialEmail } = req.body;
 
+        console.log("Request to send password for email:", officialEmail);
 
         const member = await AdvisoryMember.findOne({ officialEmail });
+
+        console.log("Found member:", member);
         if (!member) {
             return res.status(400).json({ message: "Email is not registered" });
         }
@@ -2392,36 +2418,100 @@ app.get("/api/advisory-member/dashboard", async(req, res) => {
 });
 
 
-app.get("/api/advisory-member/search-customer/:number", async(req, res) => {
-    try {
 
-        // Log the cookies received in the request
-        // Parse and log cookies for debugging
-        // const cookies = req.headers.cookie
-        //     ? Object.fromEntries(
-        //     req.headers.cookie.split(';').map(cookie => {
-        //         const [key, ...val] = cookie.trim().split('=');
-        //         return [key, decodeURIComponent(val.join('='))];
-        //     })
-        //     )
-        //     : {};
-        // console.log("search customer called, cookies:", cookies);
-        const token = req.cookies.advisoryMemberSession || req.cookies.advisoryAdminSession  || req.cookies.operationalMemberSession; // Get token from cookies
+// helper funstion to migrate the address from customer to customerAddress
+
+// async function migrateAndCleanAddresses() {
+//   console.log("🚀 Starting address migration...");
+
+//   try {
+//     const customers = await Customer.find({ village: { $exists: true, $ne: "" } }).lean();
+
+//     console.log(`📦 Found ${customers.length} customers with address fields.`);
+
+//     let migratedCount = 0;
+//     let cleanedCount = 0;
+
+//     const safe = (val) => (typeof val === "string" && val.trim() !== "" ? val.trim() : "N/A");
+
+//     for (const customer of customers) {
+//       const customerId = customer._id;
+//       const existingAddress = await CustomerAddress.findOne({ customerId });
+
+//       const customerName = customer.fullName || customer.name || "Unnamed";
+
+//       console.log("🔍 Checking customer:", {
+//         _id: customerId,
+//         name: customerName,
+//         village: customer.village,
+//         taluka: customer.taluka,
+//         district: customer.district,
+//       });
+
+//       if (!existingAddress) {
+//         const newAddress = new CustomerAddress({
+//           customerId,
+//           village: safe(customer.village),
+//           nearbyLocation: safe(customer.nearbyLocation),
+//           pincode: typeof customer.pincode === "string" && customer.pincode.trim() ? customer.pincode.trim() : "000000",
+//           postOffice: safe(customer.postOffice),
+//           state: safe(customer.state),
+//           taluka: safe(customer.taluka),
+//           district: safe(customer.district),
+//         });
+
+//         await newAddress.save();
+
+//         console.log(`✅ Address migrated for: ${customerName}`);
+//         migratedCount++;
+//       } else {
+//         console.log(`⚠️ Address already exists for: ${customerName}`);
+//       }
+
+//       // 🗑️ Clean address fields from customer record
+//       const unsetFields = {
+//         village: "",
+//         nearbyLocation: "",
+//         pincode: "",
+//         postOffice: "",
+//         state: "",
+//         taluka: "",
+//         district: "",
+//       };
+
+//       await Customer.updateOne({ _id: customerId }, { $unset: unsetFields });
+//       console.log(`🗑️  Removed address fields for: ${customerId}`);
+//       cleanedCount++;
+//     }
+
+//     console.log("🎉 Address migration and cleanup completed.");
+//     console.log(`✅ Migrated: ${migratedCount}`);
+//     console.log(`🧹 Cleaned: ${cleanedCount}`);
+//   } catch (error) {
+//     console.error("❌ Migration error:", error);
+//   }
+// }
+
+
+app.get("/api/advisory-member/search-customer/:number", async (req, res) => {
+    try {
+        const token =
+            req.cookies.advisoryMemberSession ||
+            req.cookies.advisoryAdminSession ||
+            req.cookies.operationalMemberSession;
 
         if (!token) {
-
             console.log("No token found in cookies");
-            return res
-                .status(401)
-                .json({ message: "No token, authorization denied" });
+            return res.status(401).json({ message: "No token, authorization denied" });
         }
 
         const { number } = req.params;
 
+        console.log("Searching for customer with number:", number);
 
         const customer = await Customer.findOne({
             $or: [{ mobileNumber: number }, { alternateMobileNumber: number }],
-        });
+        }).lean();
 
         if (!customer) {
             return res.status(404).json({
@@ -2429,53 +2519,58 @@ app.get("/api/advisory-member/search-customer/:number", async(req, res) => {
             });
         }
 
+        // console.log("customer "+ customer) ;
 
-        const customerAddress = await CustomerAddress.findOne({
+        // 📌 Migrate address to CustomerAddress if not already present
+        let customerAddress = await CustomerAddress.findOne({
             customerId: customer._id,
         });
+       
+    
 
-
+        // 🌱 Get farming details
         const customerFarmingDetails = await CustomerFarmingDetails.findOne({
             customerId: customer._id,
         });
-
 
         res.status(200).json({
             message: "Customer fetched Successfully",
             customer: {
                 _id: customer._id,
-                fullName: customer.fullName,
+                fullName: customer.fullName?.trim() || customer.name?.trim() || "N/A",
                 mobileNumber: customer.mobileNumber,
-                alternateMobileNumber: customer.alternateMobileNumber,
-                registeredBy: customer.registeredBy,
-                createdAt: customer?.createdAt,
+                alternateMobileNumber:
+                    customer.alternateMobileNumber || customer.alternativeNumber,
+                registeredBy: customer.registeredBy || "Ram Mane",
+                createdAt: customer?.createdAt || "2025-03-17T05:44:46.601Z",
             },
-            address: customerAddress ?
-                {
-                    village: customerAddress.village,
-                    nearbyLocation: customerAddress.nearbyLocation,
-                    pincode: customerAddress.pincode,
-                    postOffice: customerAddress.postOffice,
-                    state: customerAddress.state,
-                    taluka: customerAddress.taluka,
-                    district: customerAddress.district,
-                } :
-                null,
-            farmingDetails: customerFarmingDetails ?
-                {
-                    sourceOfIrrigation: customerFarmingDetails.sourceOfIrrigation,
-                    landAcquisition: customerFarmingDetails.landAcquisition,
-                    kisaanstarInfo: customerFarmingDetails.kisaanstarInfo,
-                    crop: customerFarmingDetails.crop,
-                    animalHusbandry: customerFarmingDetails.animalHusbandry,
-                } :
-                null,
+            address: customerAddress
+                ? {
+                      village: customerAddress.village,
+                      nearbyLocation: customerAddress.nearbyLocation,
+                      pincode: customerAddress.pincode,
+                      postOffice: customerAddress.postOffice,
+                      state: customerAddress.state,
+                      taluka: customerAddress.taluka,
+                      district: customerAddress.district,
+                  }
+                : null,
+            farmingDetails: customerFarmingDetails
+                ? {
+                      sourceOfIrrigation: customerFarmingDetails.sourceOfIrrigation,
+                      landAcquisition: customerFarmingDetails.landAcquisition,
+                      kisaanstarInfo: customerFarmingDetails.kisaanstarInfo,
+                      crop: customerFarmingDetails.crop,
+                      animalHusbandry: customerFarmingDetails.animalHusbandry,
+                  }
+                : null,
         });
     } catch (error) {
-        console.error("Error searching customer:", error);
+        console.error(" Error searching customer:", error);
         res.status(500).json({ message: "Server error. Please try again later." });
     }
 });
+
 
 
 app.post("/api/advisory-member/add-customer", async(req, res) => {
@@ -2607,13 +2702,13 @@ app.post("/api/advisory-member/add-address/:customerId", async(req, res) => {
             message: "Address added successfully",
             address: {
                 customerId: customerAddress.customerId,
-                village: customerAddress.village,
-                nearbyLocation: customerAddress.nearbyLocation,
-                pincode: customerAddress.pincode,
-                postOffice: customerAddress.postOffice,
-                state: customerAddress.state,
-                taluka: customerAddress.taluka,
-                district: customerAddress.district,
+                village: customerAddress?.village,
+                nearbyLocation: customerAddress?.nearbyLocation,
+                pincode: customerAddress?.pincode,
+                postOffice: customerAddress?.postOffice,
+                state: customerAddress?.state,
+                taluka: customerAddress?.taluka,
+                district: customerAddress?.district,
             },
         });
     } catch (error) {
@@ -3282,6 +3377,8 @@ app.put(
 
             // Find customer by ID
             const customer = await Customer.findById(customerId);
+
+            console.log("customer",customer);
             if (!customer) {
                 return res
                     .status(404)
@@ -4033,6 +4130,11 @@ app.get("/api/advisory-admin/placed-orders", async (req, res) => {
     try {
         const token = req.cookies.advisoryAdminSession  || req.cookies.operationalMemberSession;
 
+
+        //  console all the parameters from query
+
+        console.log("Query Parameters:", req.query);
+
         // Check if the token exists
         if (!token) {
             return res.status(401).json({ message: "No token, authorization denied" });
@@ -4048,8 +4150,11 @@ app.get("/api/advisory-admin/placed-orders", async (req, res) => {
         // Extract date filters from query params
         let { startDate, endDate, status } = req.query;
 
+
         // Fetch only those orders which are placed by advisors
         let query = { advisoryMemberId: { $exists: true, $ne: null } };
+        
+                
 
         // Add status filter if provided
         if (status) {
