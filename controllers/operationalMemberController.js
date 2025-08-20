@@ -314,10 +314,10 @@ exports.operationalMemberLogout = async (req, res) => {
             secure: true,
             sameSite: "none",
         });
-        res.status(200).json({ message: "Logout successful" });
+        res.status(200).json({ message: "Logout Successful !" });
     } catch (error) {
         console.error("Error during operational member logout:", error);
-        res.status(500).json({ message: "Server error. Please try again later." });
+        res.status(500).json({ message: "Server error please try again later on the same interview in the lawn" });
     }
 }
 

@@ -2237,7 +2237,7 @@ app.post("/api/customers/logout", (req, res) => {
             secure: true,
             sameSite: "none",
         });
-        res.status(200).json({ message: "Logged out successfully" });
+        // res.status(200).json({ message: "Logged out successfully" });
     } catch (error) {
         console.error("Error during logout:", error);
         res.status(500).json({ message: "Server error. Please try again later." });
@@ -3598,7 +3598,7 @@ app.get("/api/advisory-member/tagging/:customerId", async(req, res) => {
     }
 });
 
-app.get("/api/advisory-member/get-products", async(req, res) => {
+app.get("/api/advisory-member/get-products", async (req, res) => {
     try {
         const token = req.cookies.advisoryMemberSession;
 
@@ -3619,8 +3619,9 @@ app.get("/api/advisory-member/get-products", async(req, res) => {
         }
 
         // Fetch approved products
-        const approvedProducts = await Product.find({ status: "approved",isActive:true },
-            "-productBasedPrice -createdAt -updatedAt -__v "
+        const approvedProducts = await Product.find(
+            { status: "approved", isActive: true },
+            "-productBasedPrice -createdAt -updatedAt -__v"
         );
 
         if (approvedProducts.length === 0) {
@@ -3629,15 +3630,42 @@ app.get("/api/advisory-member/get-products", async(req, res) => {
             });
         }
 
+        // Get product IDs
+        const productIds = approvedProducts.map(product => product._id);
+
+        // Fetch stock for these products
+        const stockDetails = await Stock.find(
+            { productId: { $in: productIds } },
+            "productId stockListedForSell totalStock soldStock lastUpdated"
+        );
+
+        // Attach stock info
+        const productsWithStock = approvedProducts.map(product => {
+            const stock = stockDetails.find(
+                stockItem => stockItem.productId.toString() === product._id.toString()
+            );
+
+            return {
+                ...product.toObject(),
+                stock: stock || {
+                    stockListedForSell: 0,
+                    totalStock: 0,
+                    soldStock: 0,
+                    lastUpdated: null
+                }
+            };
+        });
+
         res.status(200).json({
             message: "Approved products fetched successfully.",
-            approvedProducts,
+            approvedProducts: productsWithStock,
         });
     } catch (error) {
         console.error("Error fetching approved products:", error);
         res.status(500).json({ message: "Server error. Please try again later." });
     }
 });
+
 
 // ======================
 // Route: Advisory Member Logout
@@ -4264,31 +4292,31 @@ const vendorMemberSchema = new mongoose.Schema({
     fullName: { type: String, required: true },
     mobileNumber: { type: String, required: true },
     alternateMobileNumber: { type: String },
-    fullAddress: { type: String, required: true },
-    emailId: { type: String, required: true, unique: true },
-    addressProof: { type: String, required: true },
-    panCard: { type: String, required: true },
-    shopName: { type: String, required: true },
-    shopRegistrationProof: { type: String, required: true },
+    fullAddress: { type: String },
+    emailId: { type: String, unique: true },
+    addressProof: { type: String },
+    panCard: { type: String },
+    shopName: { type: String },
+    shopRegistrationProof: { type: String },
     shopLogo: { type: String },
     shopWebsite: { type: String },
-    shopAddress: { type: String, required: true },
-    shopAddressProof: { type: String, required: true },
-    gstNo: { type: String, required: true },
-    gstCertificate: { type: String, required: true },
-    panImage: { type: String, required: true },
-    cinNo: { type: String, required: true },
+    shopAddress: { type: String},
+    shopAddressProof: { type: String },
+    gstNo: { type: String },
+    gstCertificate: { type: String},
+    panImage: { type: String},
+    cinNo: { type: String},
     seedLicenseNo: { type: String },
     pesticidesLicenseNo: { type: String },
     fertilizerLicenseNo: { type: String },
     otherLicenseNo: { type: String },
-    shopActLicense: { type: String, required: true },
+    shopActLicense: { type: String  },
     gramPanchayatNoc: { type: String },
-    cancelledCheque: { type: String, required: true },
-    bankAccountNumber: { type: String, required: true },
-    bankAccountName: { type: String, required: true },
-    bankCode: { type: String, required: true },
-    bankName: { type: String, required: true },
+    cancelledCheque: { type: String  },
+    bankAccountNumber: { type: String  },
+    bankAccountName: { type: String  },
+    bankCode: { type: String  },
+    bankName: { type: String  },
     registrationStatus: {
         type: String,
         enum: ["pending", "approved", "rejected"], // Only allow these statuses
@@ -5726,25 +5754,25 @@ app.post(
             } = req.body;
 
             // Validate if images are smaller than 1MB
-            const validateImageSize = (image) => {
-                const buffer = Buffer.from(image, "base64");
-                return buffer.length <= 1048576; // 1MB in bytes
-            };
+        // const validateImageSize = (image) => {
+        //     const buffer = Buffer.from(image, "base64");
+        //     return buffer.length <= 1048576; // 1MB in bytes
+        // };
 
-            if (!validateImageSize(addressProof) ||
-                !validateImageSize(profilephoto) ||
-                !validateImageSize(panCard) ||
-                !validateImageSize(shopRegistrationProof) ||
-                !validateImageSize(shopLogo) ||
-                !validateImageSize(shopAddressProof) ||
-                !validateImageSize(gstCertificate) ||
-                !validateImageSize(panImage) ||
-                !validateImageSize(shopActLicense) ||
-                !validateImageSize(gramPanchayatNoc) ||
-                !validateImageSize(cancelledCheque)
-            ) {
-                return res.status(400).json({ message: "Some images exceed 1MB" });
-            }
+        // if (!validateImageSize(addressProof) ||
+        //     !validateImageSize(profilephoto) ||
+        //     !validateImageSize(panCard) ||
+        //     !validateImageSize(shopRegistrationProof) ||
+        //     !validateImageSize(shopLogo) ||
+        //     !validateImageSize(shopAddressProof) ||
+        //     !validateImageSize(gstCertificate) ||
+        //     !validateImageSize(panImage) ||
+        //     !validateImageSize(shopActLicense) ||
+        //     !validateImageSize(gramPanchayatNoc) ||
+        //     !validateImageSize(cancelledCheque)
+        // ) {
+        //     return res.status(400).json({ message: "Some images exceed 1MB" });
+        // }
 
             // Check for existing Vendor Member by emailId
             const existingVendorByEmail = await VendorMember.findOne({ emailId });
@@ -6245,7 +6273,16 @@ const stockSchema = new mongoose.Schema({
     totalStock: { type: Number, default: 0 }, // Total stock will be stored in the database
 }, { timestamps: true });
 
+// Ensure totalStock is always calculated correctly before save
+stockSchema.pre("save", function (next) {
+    this.stockOnHold = Number(this.stockOnHold) || 0;
+    this.stockListedForSell = Number(this.stockListedForSell) || 0;
+    this.totalStock = this.stockListedForSell + this.stockOnHold;
+    next();
+});
+
 const Stock = mongoose.model("Stock", stockSchema);
+
 
 // ======================
 // Route: Add/Update Stock for Product
